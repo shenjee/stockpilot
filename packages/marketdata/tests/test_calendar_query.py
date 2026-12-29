@@ -135,9 +135,20 @@ class BuildFromTradingCalendarTests(unittest.TestCase):
         # 2026-01-01 (New Year) is in the closed_dates list.
         self.assertFalse(context.is_trading_day(date(2026, 1, 1), "sh"))
 
+    def test_builds_context_for_sz_case_insensitively(self) -> None:
+        context = build_market_context_from_trading_calendar(self.calendar, " SZ ")
+        self.assertTrue(context.is_trading_day(date(2026, 1, 5), "sz"))
+
     def test_unsupported_market_raises(self) -> None:
         with self.assertRaises(CalendarUnavailableError):
             build_market_context_from_trading_calendar(self.calendar, "xx")
+
+    def test_calendar_only_market_raises(self) -> None:
+        for market in ("bj", "hk"):
+            with self.assertRaisesRegex(
+                CalendarUnavailableError, "market context does not support"
+            ):
+                build_market_context_from_trading_calendar(self.calendar, market)
 
 
 if __name__ == "__main__":

@@ -82,12 +82,12 @@ class TradingCalendarCoreTests(unittest.TestCase):
     # -- sh/sz normal / holiday / weekend ----------------------------------
 
     def test_sh_sz_normal_weekday_is_trading_day(self) -> None:
-        for market in ("sh", "sz"):
+        for market in ("sh", "sz", "bj"):
             self.assertTrue(self.calendar.is_trading_day("2026-08-04", market))
 
     def test_sh_sz_spring_festival_weekdays_are_closed(self) -> None:
         # Feb 16-23 2026 (Mon-Mon) is the A-share Spring Festival closure.
-        for market in ("sh", "sz"):
+        for market in ("sh", "sz", "bj"):
             for day in ("2026-02-16", "2026-02-17", "2026-02-20", "2026-02-23"):
                 self.assertFalse(
                     self.calendar.is_trading_day(day, market),
@@ -96,20 +96,20 @@ class TradingCalendarCoreTests(unittest.TestCase):
 
     def test_sh_sz_new_year_bridge_is_closed(self) -> None:
         # Jan 2 2026 (Fri) is a New Year bridge holiday in the A-share calendar.
-        for market in ("sh", "sz"):
+        for market in ("sh", "sz", "bj"):
             self.assertFalse(self.calendar.is_trading_day("2026-01-02", market))
 
     def test_sh_sz_national_day_weekdays_are_closed(self) -> None:
         # Oct 1-7 2026 weekdays are the National Day / Mid-Autumn closure.
         # Oct 8 (Thu) resumes trading in the authoritative 2026 calendar.
-        for market in ("sh", "sz"):
+        for market in ("sh", "sz", "bj"):
             self.assertFalse(self.calendar.is_trading_day("2026-10-01", market))
             self.assertFalse(self.calendar.is_trading_day("2026-10-07", market))
             self.assertTrue(self.calendar.is_trading_day("2026-10-08", market))
 
     def test_weekends_are_closed_for_all_markets(self) -> None:
         # Aug 8/9 2026 is a Saturday/Sunday.
-        for market in ("sh", "sz", "hk"):
+        for market in ("sh", "sz", "bj", "hk"):
             self.assertFalse(self.calendar.is_trading_day("2026-08-08", market))
             self.assertFalse(self.calendar.is_trading_day("2026-08-09", market))
             self.assertEqual(self.calendar.sessions_on("2026-08-08", market), ())
@@ -181,24 +181,83 @@ class TradingCalendarCoreTests(unittest.TestCase):
         )
         self.assertEqual(len(days), 247)
 
+    def test_trading_days_between_full_year_bj_counts(self) -> None:
+        # 261 weekdays each year minus 18 (2025), 19 (2026), 18 (2027) holidays.
+        for year, expected in ((2025, 243), (2026, 242), (2027, 243)):
+            days = self.calendar.trading_days_between(
+                f"{year}-01-01",
+                f"{year}-12-31",
+                "bj",
+            )
+            self.assertEqual(len(days), expected, f"bj {year}")
+
+    def test_trading_days_between_2027_counts(self) -> None:
+        # 261 weekdays minus 18 A-share holidays or 13 HK holidays.
+        for market, expected in (("sh", 243), ("sz", 243), ("hk", 248)):
+            days = self.calendar.trading_days_between(
+                "2027-01-01",
+                "2027-12-31",
+                market,
+            )
+            self.assertEqual(len(days), expected, market)
+
     def test_trading_days_between_rejects_inverted_range(self) -> None:
         with self.assertRaises(CalendarUnavailableError):
             self.calendar.trading_days_between("2026-08-05", "2026-08-04", "sh")
 
+    # -- bj and 2027 calendars ---------------------------------------------
+
+    def test_bj_sessions_and_holidays(self) -> None:
+        self.assertEqual(
+            self.calendar.sessions_on("2025-02-05", "bj"),
+            ((time(9, 30), time(11, 30)), (time(13, 0), time(15, 0))),
+        )
+        self.assertFalse(self.calendar.is_trading_day("2025-01-28", "bj"))
+        self.assertFalse(self.calendar.is_trading_day("2027-09-15", "bj"))
+        self.assertEqual(
+            self.calendar.next_trading_day("2025-12-31", "bj"),
+            date(2026, 1, 5),
+        )
+
+    def test_2027_holidays_and_half_days(self) -> None:
+        for market in ("sh", "sz", "bj"):
+            self.assertEqual(
+                self.calendar.next_trading_day("2026-12-31", market),
+                date(2027, 1, 4),
+            )
+            self.assertFalse(self.calendar.is_trading_day("2027-02-05", market))
+            self.assertEqual(
+                self.calendar.next_trading_day("2027-02-04", market),
+                date(2027, 2, 15),
+            )
+            self.assertTrue(self.calendar.is_trading_day("2027-09-16", market))
+        self.assertFalse(self.calendar.is_trading_day("2027-02-08", "hk"))
+        self.assertFalse(self.calendar.is_trading_day("2027-09-16", "hk"))
+        self.assertTrue(self.calendar.is_trading_day("2027-09-15", "hk"))
+        for day in ("2027-02-05", "2027-12-24", "2027-12-31"):
+            self.assertTrue(self.calendar.is_trading_day(day, "hk"))
+            self.assertEqual(
+                self.calendar.sessions_on(day, "hk"),
+                ((time(9, 30), time(12, 0)),),
+            )
+
     # -- error handling ----------------------------------------------------
 
     def test_missing_year_file_raises(self) -> None:
-        with self.assertRaisesRegex(CalendarUnavailableError, "year 2027"):
-            self.calendar.is_trading_day("2027-01-04", "sh")
+        missing_year = self.calendar.available_years("sh")[-1] + 1
+        with self.assertRaisesRegex(CalendarUnavailableError, f"year {missing_year}"):
+            self.calendar.is_trading_day(date(missing_year, 1, 4), "sh")
 
     def test_missing_year_file_in_next_trading_day_raises(self) -> None:
-        # Walking forward from end of 2026 needs 2027 data, which is absent.
-        with self.assertRaises(CalendarUnavailableError):
-            self.calendar.next_trading_day("2026-12-31", "sh")
+        # Walking forward from the end of the last shipped year needs the
+        # following year's data, which is absent.
+        last_year = self.calendar.available_years("sh")[-1]
+        with self.assertRaisesRegex(CalendarUnavailableError, f"year {last_year + 1}"):
+            self.calendar.next_trading_day(date(last_year, 12, 31), "sh")
 
     def test_unsupported_market_raises(self) -> None:
         with self.assertRaisesRegex(CalendarUnavailableError, "unsupported market"):
-            self.calendar.is_trading_day("2026-08-04", "bj")
+            self.calendar.is_trading_day("2026-08-04", "xx")
 
     def test_date_object_and_string_are_equivalent(self) -> None:
         self.assertEqual(
@@ -211,8 +270,8 @@ class TradingCalendarCoreTests(unittest.TestCase):
         self.assertTrue(self.calendar.is_trading_day("2026-08-04", "Hk"))
 
     def test_sessions_on_holiday_returns_empty(self) -> None:
-        # Jan 1 2026 is a holiday for all three markets.
-        for market in ("sh", "sz", "hk"):
+        # Jan 1 2026 is a holiday for all four markets.
+        for market in ("sh", "sz", "bj", "hk"):
             self.assertEqual(self.calendar.sessions_on("2026-01-01", market), ())
 
     def test_half_day_date_is_trading_day_with_morning_only(self) -> None:
@@ -231,14 +290,15 @@ class TradingCalendarCoreTests(unittest.TestCase):
         )
 
     def test_available_years_lists_shipped_json(self) -> None:
-        for market in ("sh", "sz", "hk"):
+        for market in ("sh", "sz", "bj", "hk"):
             years = self.calendar.available_years(market)
-            self.assertIn(2026, years)
+            for year in (2025, 2026, 2027):
+                self.assertIn(year, years)
             self.assertEqual(years, tuple(sorted(years)))
 
     def test_available_years_unsupported_market_raises(self) -> None:
         with self.assertRaisesRegex(CalendarUnavailableError, "unsupported market"):
-            self.calendar.available_years("bj")
+            self.calendar.available_years("xx")
 
 
 class TradingCalendarMarketContextCompatibilityTests(unittest.TestCase):
@@ -388,13 +448,14 @@ class WheelPackagingTests(unittest.TestCase):
         self.assertIn("calendars/market_sessions.json", text)
         self.assertIn("calendars/sh/*.json", text)
         self.assertIn("calendars/sz/*.json", text)
+        self.assertIn("calendars/bj/*.json", text)
         self.assertIn("calendars/hk/*.json", text)
 
     def test_bundled_calendar_files_exist(self) -> None:
         """Verify shipped calendar JSON files are present on disk."""
         cal_dir = ROOT / "packages" / "marketdata" / "calendars"
         self.assertTrue((cal_dir / "market_sessions.json").is_file())
-        for market in ("sh", "sz", "hk"):
+        for market in ("sh", "sz", "bj", "hk"):
             market_dir = cal_dir / market
             json_files = list(market_dir.glob("*.json"))
             self.assertTrue(

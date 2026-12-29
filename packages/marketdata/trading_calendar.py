@@ -16,6 +16,7 @@ Data layout (shipped with the package)::
     +-- market_sessions.json      # intraday session templates per market
     +-- sh/2026.json               # SSE 2026 closed + half-day dates
     +-- sz/2026.json               # SZSE 2026 closed + half-day dates
+    +-- bj/2026.json               # BSE 2026 closed + half-day dates
     +-- hk/2026.json               # HKEX 2026 closed + half-day dates
     +-- sh/2027.json               # added at year end, etc.
 
@@ -35,7 +36,7 @@ Data layout (shipped with the package)::
       "market": "sh",
       "year": 2026,
       "closed_dates": ["2026-01-01", ...],
-      "half_day_dates": ["2026-02-16", ...]   # HK only; sh/sz omit it
+      "half_day_dates": ["2026-02-16", ...]   # HK only; sh/sz/bj omit it
     }
 
 Yearly maintenance is additive: drop in the next year's JSON files and rerun
@@ -58,9 +59,10 @@ __all__ = [
     "TradingCalendar",
 ]
 
-#: Markets with shipped JSON data.  Adding a market only requires a new
-#: ``calendars/<market>/`` tree and an entry in ``market_sessions.json``.
-SUPPORTED_MARKETS = frozenset({"sh", "sz", "hk"})
+#: Markets with shipped JSON data.  Adding a market requires a new
+#: ``calendars/<market>/`` tree, an entry in ``market_sessions.json``, a
+#: ``package-data`` glob in ``pyproject.toml``, and an entry in this set.
+SUPPORTED_MARKETS = frozenset({"sh", "sz", "bj", "hk"})
 
 #: Maximum number of days :meth:`TradingCalendar.previous_trading_day` and
 #: :meth:`TradingCalendar.next_trading_day` will walk before giving up.  Well

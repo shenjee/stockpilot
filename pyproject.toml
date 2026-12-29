@@ -59,6 +59,7 @@ namespaces = true
   "calendars/market_sessions.json",
   "calendars/sh/*.json",
   "calendars/sz/*.json",
+  "calendars/bj/*.json",
   "calendars/hk/*.json",
 ]
 "packages.t0assistant" = ["contracts/*.json"]

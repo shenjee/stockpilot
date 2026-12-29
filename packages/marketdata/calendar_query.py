@@ -189,10 +189,16 @@ def build_market_context_from_trading_calendar(
     every in-coverage weekday is either a trading day (``open``) or a
     holiday/weekend (``closed``) -- there is no ``unknown``.
 
-    Raises :class:`CalendarUnavailableError` if *market* has no year JSON at
+    Raises :class:`CalendarUnavailableError` if *market* is unsupported by
+    either the calendar or ``MarketContextService``, or has no year JSON at
     all.
     """
     years = calendar.available_years(market)
+    if str(market).strip().lower() not in T0_MARKETS:
+        raise CalendarUnavailableError(
+            f"market context does not support market {market!r}; "
+            f"supported: {sorted(T0_MARKETS)}"
+        )
     if not years:
         raise CalendarUnavailableError(
             f"no calendar year JSON for market {market!r}"
